@@ -402,6 +402,17 @@ For bug fixes, documentation changes, and features:
 
 For larger new features: Do everything as above, but first also make contact with the project maintainers to be sure your change fits with the project direction and you won't be wasting effort going in the wrong direction.
 
+For performance changes, measure the change against the base branch and check that scores are unchanged:
+
+```sh
+git switch master && bundle exec rake benchmark:baseline
+git switch my-new-feature && bundle exec rake benchmark
+```
+
+Commit or stash your changes before switching to the base branch, or the baseline includes them.
+
+`rake benchmark:baseline` scores a generated corpus of about 17,700 passwords and times a fixed set, saving both under `tmp/benchmark`. `rake benchmark` scores the baseline's passwords again on your branch. When a score differs from the baseline, it prints the count and the changed fields of the first five, and stops. When every score matches, it times loading the library and building a tester in a fresh process, then times the fixed set, and prints the timings beside the baseline's. Passwords your branch adds to the corpus or to the timed set have no baseline: the scores step reports how many it skipped, and the timing step leaves their baseline columns empty. Per-call timings score the same password repeatedly, so they measure warm calls. Both steps print the commit and Ruby each run used, and warn when the two runs differ in a way that skews the comparison. Run with `RUBYOPT=--yjit`, or `RUBYOPT=--zjit` on Ruby 4.0 and later, to measure under that JIT.
+
 ## About [![code with heart by Envato](https://img.shields.io/badge/%3C%2F%3E%20with%20%E2%99%A5%20by-Envato-ff69b4.svg?style=flat-square)](https://github.com/envato/zxcvbn-ruby)
 
 This project is maintained by the Envato engineering team and funded by [Envato][envato].

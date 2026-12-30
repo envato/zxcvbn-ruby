@@ -28,6 +28,18 @@ Gem::Specification.new do |gem|
   gem.require_paths = ['lib']
 
   gem.files = `git ls-files -z`.split("\x0").reject do |file|
-    file.match(%r{^(\.|CODE_OF_CONDUCT.md|Gemfile|Rakefile|Guardfile|zxcvbn-ruby.gemspec|rbs_collection.yaml|spec/)})
+    file.match?(Regexp.new(<<~'PATTERN', Regexp::EXTENDED))
+      ^(
+        \.
+        | CODE_OF_CONDUCT.md
+        | Gemfile
+        | Rakefile
+        | Guardfile
+        | zxcvbn-ruby.gemspec
+        | rbs_collection.yaml
+        | benchmark/
+        | spec/
+      )
+    PATTERN
   end
 end

@@ -7,6 +7,10 @@ AllCops:
   NewCops: disable
   SuggestExtensions: false
 
+Metrics:
+  Exclude:
+    - 'benchmark/**/*'
+
 Metrics/BlockLength:
   Exclude:
     - 'spec/**/*'
