@@ -6,7 +6,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ['4.0', '3.4', '3.3']
+        ruby: ['4.1', '4.0', '3.4', '3.3']
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
@@ -24,7 +24,7 @@ jobs:
     - uses: actions/checkout@v6
     - uses: ruby/setup-ruby@v1
       with:
-        ruby-version: '4.0'
+        ruby-version: '4.1'
         bundler-cache: true
     - name: Run RuboCop
       run: bundle exec rake rubocop
@@ -36,7 +36,7 @@ jobs:
     - uses: actions/checkout@v6
     - uses: ruby/setup-ruby@v1
       with:
-        ruby-version: '4.0'
+        ruby-version: '4.1'
         bundler-cache: true
     - name: Validate RBS signatures
       run: bundle exec rake rbs:validate
