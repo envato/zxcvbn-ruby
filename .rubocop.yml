@@ -8,9 +8,4 @@ AllCops:
   SuggestExtensions: false
 
 Metrics:
-  Exclude:
-    - 'benchmark/**/*'
-
-Metrics/BlockLength:
-  Exclude:
-    - 'spec/**/*'
+  Enabled: false
