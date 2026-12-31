@@ -56,9 +56,12 @@ module Zxcvbn
           starts = (0...password.length).select do |start|
             searched_text[start].add?(subbed_password[start, @longest_word_length])
           end
+          next if starts.empty?
+
+          codepoints = subbed_password.codepoints
           @dictionary_matchers.each do |matcher|
             starts.each do |start|
-              matcher.lowercase_matches_at(subbed_password, start).each do |match|
+              matcher.lowercase_matches_at(subbed_password, start, codepoints).each do |match|
                 next unless found.add?([match.dictionary_name, match.i, match.j, match.matched_word])
 
                 process_match(match, password, substitution, matches)

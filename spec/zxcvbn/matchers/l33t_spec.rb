@@ -196,6 +196,37 @@ RSpec.describe Zxcvbn::Matchers::L33t do
       end
     end
 
+    context 'with words outside ASCII' do
+      let(:dictionary) { Zxcvbn::DictionaryRanker.rank_dictionary(%w[café]) }
+
+      shared_examples 'matching by character' do
+        it 'finds the word with a substitution' do
+          expect(matcher.matches('c@fé').map { |m| [m.matched_word, m.token, m.sub] })
+            .to eq([['café', 'c@fé', { '@' => 'a' }]])
+        end
+
+        it 'finds nothing where the word has no substitution in it' do
+          expect(matcher.matches('café!')).to be_empty
+        end
+
+        it 'finds nothing in a password whose characters are in another encoding' do
+          expect(matcher.matches('c@fé'.encode('ISO-8859-1'))).to be_empty
+        end
+      end
+
+      context 'with a trie' do
+        let(:dictionary_matcher) do
+          Zxcvbn::Matchers::Dictionary.new('english_wikipedia', dictionary, Zxcvbn::Trie.from_ranked(dictionary))
+        end
+
+        it_behaves_like 'matching by character'
+      end
+
+      context 'without a trie' do
+        it_behaves_like 'matching by character'
+      end
+    end
+
     context 'with edge cases' do
       it 'handles empty password' do
         expect(matcher.matches('')).to be_empty

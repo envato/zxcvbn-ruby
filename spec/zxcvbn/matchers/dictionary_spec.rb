@@ -32,6 +32,15 @@ RSpec.describe Zxcvbn::Matchers::Dictionary do
         expect(pass_match.pattern).to eq('dictionary')
         expect(pass_match.dictionary_name).to eq('test')
       end
+
+      context 'with uppercase letters in the password' do
+        let(:password) { 'PassWord123' }
+
+        it 'takes the matched word from the lowercased password and the token from the password' do
+          found = matches.map { |m| [m.matched_word, m.token] }
+          expect(found).to contain_exactly(%w[pass Pass], %w[password PassWord], %w[word Word])
+        end
+      end
     end
 
     context 'with hash-based matching (no trie)' do
@@ -72,11 +81,11 @@ RSpec.describe Zxcvbn::Matchers::Dictionary do
       it 'produces identical results' do
         trie_results = matcher_with_trie.matches(password).map do |m|
           [m.matched_word, m.i, m.j, m.rank]
-        end.sort
+        end
 
         hash_results = matcher_without_trie.matches(password).map do |m|
           [m.matched_word, m.i, m.j, m.rank]
-        end.sort
+        end
 
         expect(trie_results).to eq(hash_results)
       end
@@ -109,7 +118,7 @@ RSpec.describe Zxcvbn::Matchers::Dictionary do
 
       it 'produces identical results from the trie and hash paths' do
         to_tuple = ->(m) { [m.matched_word, m.i, m.j, m.rank] }
-        expect(trie_matches.map(&to_tuple).sort).to eq(hash_matches.map(&to_tuple).sort)
+        expect(trie_matches.map(&to_tuple)).to eq(hash_matches.map(&to_tuple))
       end
     end
 
@@ -136,6 +145,62 @@ RSpec.describe Zxcvbn::Matchers::Dictionary do
     end
   end
 
+  context 'with text in several encodings' do
+    let(:words) { ['café', '荁', 'pass', 'café'.encode('ISO-8859-1'), 'ア'.encode('Shift_JIS')] }
+    let(:dictionary) { Zxcvbn::DictionaryRanker.rank_dictionary(words) }
+    let(:with_trie) { described_class.new('test', dictionary, Zxcvbn::Trie.from_ranked(dictionary)) }
+    let(:without_trie) { described_class.new('test', dictionary) }
+    let(:to_tuple) { ->(m) { [m.matched_word, m.token, m.i, m.j, m.rank] } }
+
+    {
+      'UTF-8' => 'xcafé 荁pass',
+      'ASCII-only Latin-1' => 'xpass'.encode('ISO-8859-1'),
+      'ASCII-only US-ASCII' => 'xpass'.encode('US-ASCII'),
+      'ASCII-only Shift_JIS' => 'xpass'.encode('Shift_JIS'),
+      'Latin-1' => 'xcafé pass'.encode('ISO-8859-1'),
+      'Shift_JIS' => 'アpass'.encode('Shift_JIS'),
+      'an emoji that is two characters in UTF-8' => "\xF2\xD9pass".b.force_encoding('SJIS-SoftBank'),
+      'binary' => "pass\xFF\xFEcaf\xE9".b,
+      'UTF-16' => 'café pass'.encode('UTF-16LE')
+    }.each do |name, password|
+      it "finds the same matches with and without a trie in #{name}" do
+        expect(with_trie.matches(password).map(&to_tuple)).to eq(without_trie.matches(password).map(&to_tuple))
+      end
+
+      it "finds the same matches at each position with and without a trie in #{name}" do
+        lowercased = Zxcvbn::CaseHelpers.downcase_preserving_length(password)
+        (0...password.length).each do |start|
+          expect(with_trie.lowercase_matches_at(lowercased, start).map(&to_tuple))
+            .to eq(without_trie.lowercase_matches_at(lowercased, start).map(&to_tuple))
+        end
+      end
+    end
+
+    it 'matches a word in the same encoding as the password' do
+      password = 'xcafé'.encode('ISO-8859-1')
+      expect(with_trie.matches(password).map(&to_tuple)).to eq([[password[1..], password[1..], 1, 4, 4]])
+    end
+
+    it 'matches a word by its characters, not by a codepoint shared across encodings' do
+      # ア is 0x8341 in Shift_JIS, the Unicode codepoint of 荁.
+      password = 'ア'.encode('Shift_JIS')
+      expect(with_trie.matches(password).map(&to_tuple)).to eq([[password, password, 0, 0, 5]])
+    end
+
+    it 'finds no word through a codepoint wider than an edge key' do
+      # U+0080 in GB18030, whose codepoint there is 0x81308130: wider than a trie's edge key holds.
+      wide = "\x81\x30\x81\x30".dup.force_encoding('GB18030')
+      dictionary = { 'a'.encode('GB18030') + wide => 1 }
+      matcher = described_class.new('test', dictionary, Zxcvbn::Trie.from_ranked(dictionary))
+      expect(matcher.matches(wide)).to eq([])
+    end
+
+    it 'keeps match positions within an emoji password that is longer in UTF-8' do
+      password = "\xF2\xD9pass".b.force_encoding('SJIS-SoftBank')
+      expect(with_trie.matches(password).map { |m| [m.i, m.j] }).to eq([[1, 4]])
+    end
+  end
+
   describe '#lowercase_matches_at' do
     let(:dictionary) { { 'pass' => 2, 'password' => 1, 'word' => 3, 'or' => 4 } }
     let(:trie) { Zxcvbn::Trie.from_ranked(dictionary) }
@@ -154,6 +219,14 @@ RSpec.describe Zxcvbn::Matchers::Dictionary do
       it 'together over every position, returns what #matches returns' do
         all = (0...password.length).flat_map { |start| matcher.lowercase_matches_at(password, start) }
         expect(all.map(&:to_h)).to eq(matcher.matches(password).map(&:to_h))
+      end
+
+      it "returns the same matches when given the password's codepoints" do
+        codepoints = password.codepoints
+        (0...password.length).each do |start|
+          expect(matcher.lowercase_matches_at(password, start, codepoints).map(&:to_h))
+            .to eq(matcher.lowercase_matches_at(password, start).map(&:to_h))
+        end
       end
     end
 
