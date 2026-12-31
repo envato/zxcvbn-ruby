@@ -10,9 +10,13 @@ module Zxcvbn
 
     private
 
-    def user_input_matchers: (Array[untyped] user_inputs) -> Array[untyped]
+    def user_input_dictionary: (Array[String] user_inputs, String password) -> Matchers::Dictionary
 
-    def reverse_dictionary_matches: (String password, ?Array[untyped] user_inputs) -> Array[MatchBuilder]
+    def user_input_trie: (Hash[String, Integer] ranked, String password) -> Trie?
+
+    def user_input_matchers: (Matchers::Dictionary | false user_dictionary) -> Array[Matchers::Dictionary | Matchers::L33t]
+
+    def reverse_dictionary_matches: (String password, Matchers::Dictionary | false user_dictionary) -> Array[MatchBuilder]
 
     def build_matchers: () -> Array[untyped]
   end
