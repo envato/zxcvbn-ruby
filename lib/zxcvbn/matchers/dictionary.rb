@@ -17,7 +17,14 @@ module Zxcvbn
         @name = name
         @ranked_dictionary = ranked_dictionary
         @trie = trie
+        @longest_word_length = ranked_dictionary.each_key.max_by(&:length)&.length || 0
       end
+
+      # The length of the dictionary's longest word: no match is longer.
+      # 0 for an empty dictionary.
+      #
+      # @return [Integer]
+      attr_reader :longest_word_length
 
       # Returns all dictionary matches found in password.
       #
@@ -30,6 +37,27 @@ module Zxcvbn
           trie_matches(password, lowercased_password)
         else
           hash_matches(password, lowercased_password)
+        end
+      end
+
+      # Returns the dictionary matches that begin at index start of lowercased_password.
+      #
+      # @param lowercased_password [String] password with no uppercase characters
+      # @param start [Integer] index the matches begin at
+      # @return [Array<MatchBuilder>] matches with pattern "dictionary", shortest
+      #   first, each with its token taken from lowercased_password
+      def lowercase_matches_at(lowercased_password, start)
+        if @trie
+          @trie.search_prefixes(lowercased_password, start).map do |word, rank, i, j|
+            build_match(word, word, i, j, rank)
+          end
+        else
+          last = [start + @longest_word_length, lowercased_password.length].min - 1
+          (start..last).filter_map do |j|
+            word = lowercased_password.slice(start, j - start + 1)
+            rank = @ranked_dictionary[word]
+            build_match(word, word, start, j, rank) if rank
+          end
         end
       end
 

@@ -6,6 +6,7 @@ module Zxcvbn
       L33T_TABLE: Hash[String, Array[String]]
 
       @dictionary_matchers: Array[Dictionary]
+      @longest_word_length: Integer
 
       def initialize: (Array[Dictionary] dictionary_matchers) -> void
 
@@ -18,6 +19,8 @@ module Zxcvbn
       def l33t_subs: (Hash[String, Array[String]] table) -> Array[Hash[String, String]]
 
       private
+
+      def escape_for_tr: (String characters) -> String
 
       def process_match: (MatchBuilder match, String password, Hash[String, String] substitution, Array[MatchBuilder] matches) -> void
 

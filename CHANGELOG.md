@@ -8,9 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
  - Long passwords score faster, with identical results. The slowest inputs within the default length limit take a sixth to a twelfth of the time they did: `"1!|7" * 64` drops from 5 s to 0.4 s. Long passwords of words, or of letters and digits, take a quarter to a third less time ([#128])
+ - Passwords with many l33t characters score faster, with the same guesses: 64 random printable characters take 5 ms instead of 18 ms. When more than one combination of substitutions finds the same word, the l33t match's `sub` and `sub_display` can list its substitutions in a different order than before ([#130])
 
 [Unreleased]: https://github.com/envato/zxcvbn-ruby/compare/v2.0.1...HEAD
 [#128]: https://github.com/envato/zxcvbn-ruby/pull/128
+[#130]: https://github.com/envato/zxcvbn-ruby/pull/130
 
 ## [2.0.1] - 2026-07-11
 

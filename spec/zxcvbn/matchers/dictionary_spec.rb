@@ -135,4 +135,48 @@ RSpec.describe Zxcvbn::Matchers::Dictionary do
       end
     end
   end
+
+  describe '#lowercase_matches_at' do
+    let(:dictionary) { { 'pass' => 2, 'password' => 1, 'word' => 3, 'or' => 4 } }
+    let(:trie) { Zxcvbn::Trie.from_ranked(dictionary) }
+    let(:password) { 'xpassword' }
+
+    shared_examples 'matching from one position' do
+      it 'returns only the matches that begin at the position, shortest first' do
+        found = matcher.lowercase_matches_at(password, 1).map { |m| [m.matched_word, m.token, m.i, m.j, m.rank] }
+        expect(found).to eq([['pass', 'pass', 1, 4, 2], ['password', 'password', 1, 8, 1]])
+      end
+
+      it 'returns no matches from a position no word begins at' do
+        expect(matcher.lowercase_matches_at(password, 0)).to be_empty
+      end
+
+      it 'together over every position, returns what #matches returns' do
+        all = (0...password.length).flat_map { |start| matcher.lowercase_matches_at(password, start) }
+        expect(all.map(&:to_h)).to eq(matcher.matches(password).map(&:to_h))
+      end
+    end
+
+    context 'with a trie' do
+      subject(:matcher) { described_class.new('test', dictionary, trie) }
+
+      it_behaves_like 'matching from one position'
+    end
+
+    context 'without a trie' do
+      subject(:matcher) { described_class.new('test', dictionary) }
+
+      it_behaves_like 'matching from one position'
+    end
+  end
+
+  describe '#longest_word_length' do
+    it "is the length of the dictionary's longest word" do
+      expect(described_class.new('test', { 'pass' => 1, 'password' => 2, 'or' => 3 }).longest_word_length).to eq(8)
+    end
+
+    it 'is 0 for an empty dictionary' do
+      expect(described_class.new('test', {}).longest_word_length).to eq(0)
+    end
+  end
 end
