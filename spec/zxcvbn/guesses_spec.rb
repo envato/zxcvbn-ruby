@@ -248,6 +248,18 @@ RSpec.describe Zxcvbn::Guesses do
       expect(host.estimate_guesses(m, 'pass')).to eq 1
     end
 
+    it 'gives bruteforce matches of the same length the same guesses wherever they sit in the password' do
+      # Scorer#most_guessable_match_sequence estimates bruteforce guesses once per length
+      password = 'abcdefgh'
+      (1..password.length).each do |length|
+        guesses = (0..(password.length - length)).map do |i|
+          j = i + length - 1
+          host.estimate_guesses(make_match(pattern: 'bruteforce', i:, j:, token: password[i..j]), password)
+        end
+        expect(guesses.uniq.length).to eq(1), "length #{length} gave #{guesses.uniq}"
+      end
+    end
+
     it 'dispatches to sequence_guesses for sequence pattern' do
       m = make_match(pattern: 'sequence', token: 'bcd', ascending: true)
       expect(host.estimate_guesses(m, 'bcd')).to eq 78

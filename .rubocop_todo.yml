@@ -33,6 +33,7 @@ Metrics/ClassLength:
   Exclude:
     - 'lib/zxcvbn/feedback_giver.rb'
     - 'lib/zxcvbn/matchers/date.rb'
+    - 'lib/zxcvbn/scorer.rb'
 
 # Configuration parameters: AllowedMethods, AllowedPatterns, Max.
 Metrics/CyclomaticComplexity:
