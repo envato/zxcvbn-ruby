@@ -37,8 +37,7 @@ module Zxcvbn
     #   candidate; shared with the scorer so both phases agree even across midnight
     # @return [Array<MatchBuilder>]
     def matches(password, user_inputs = [], reference_year: Time.now.year)
-      user_dictionary =
-        user_inputs.any? && Matchers::Dictionary.new('user_inputs', DictionaryRanker.rank_dictionary(user_inputs))
+      user_dictionary = user_inputs.any? && user_input_dictionary(user_inputs, password)
       matchers = @matchers + user_input_matchers(user_dictionary)
       all_matches = matchers.flat_map do |matcher|
         case matcher
@@ -52,6 +51,37 @@ module Zxcvbn
     end
 
     private
+
+    # Builds the dictionary matcher for one call's user inputs. It finds every input only in text no
+    # longer than the password, since its trie can leave out the inputs longer than the password.
+    def user_input_dictionary(user_inputs, password)
+      ranked = DictionaryRanker.rank_dictionary(user_inputs)
+      Matchers::Dictionary.new('user_inputs', ranked, user_input_trie(ranked, password))
+    end
+
+    # Returns a trie of the user inputs no longer than the password, or nil when looking each substring
+    # of the password up in the user inputs costs less than building the trie.
+    #
+    # A word longer than the password can't match it, so the trie leaves it out. Building the trie
+    # costs roughly as much as the lookups when the words it would hold total as many characters as
+    # the password's length times the length of the longest of them. Up to that total the trie holds
+    # all of them; past it, there is no trie. A password {Trie.searchable?} rejects gets no trie.
+    def user_input_trie(ranked, password)
+      return unless Trie.searchable?(password)
+
+      length = password.length
+      total = longest = 0
+      ranked.each_key do |word|
+        next if word.length > length
+
+        total += word.length
+        # longest <= length, so once total passes length * length it has passed length * longest.
+        break if total > length * length
+
+        longest = word.length if word.length > longest
+      end
+      Trie.from_ranked(ranked.select { |word, _| word.length <= length }) if total <= length * longest
+    end
 
     def user_input_matchers(user_dictionary)
       return [] unless user_dictionary
@@ -67,7 +97,7 @@ module Zxcvbn
     # original (un-reversed) form.
     #
     # @param password [String] the original password
-    # @param user_dictionary [Matchers::Dictionary, nil] pre-built user input matcher
+    # @param user_dictionary [Matchers::Dictionary, false] the call's user-input matcher, or false without user inputs
     # @return [Array<MatchBuilder>] dictionary matches found in the reversed password
     def reverse_dictionary_matches(password, user_dictionary)
       reversed = password.reverse

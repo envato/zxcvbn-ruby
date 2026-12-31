@@ -101,4 +101,75 @@ RSpec.describe Zxcvbn::Omnimatch do
       expect(user_match.j).to eq 4
     end
   end
+
+  describe 'user inputs' do
+    def user_input_matches(password, user_inputs)
+      omnimatch.matches(password, user_inputs).select { |m| m.dictionary_name == 'user_inputs' }.map(&:to_h)
+    end
+
+    def matched_words(matches)
+      matches.map { |m| m.values_at(:matched_word, :reversed, :l33t) }
+    end
+
+    describe 'with a trie' do
+      {
+        'a non-ASCII word' => ['Tr0ub4dour&3 CAFÉ', %w[café troubadour],
+                               [['café', nil, nil], ['troubadour', nil, true]]],
+        'a reversed word' => ['otavne 3x4mpl3.c0m', %w[envato example.com],
+                              [['example.com', nil, true], ['envato', true, nil]]],
+        'a user input the trie cannot hold' => ['envato café', ['café'.encode('ISO-8859-1'), 'envato'],
+                                                [['envato', nil, nil]]]
+      }.each do |example, (password, user_inputs, expected)|
+        it "finds the same matches as looking every substring up in the user inputs, for #{example}" do
+          allow(Zxcvbn::Trie).to receive(:from_ranked).and_return(nil)
+          looked_up = user_input_matches(password, user_inputs)
+          expect(Zxcvbn::Trie).to receive(:from_ranked).and_call_original
+          with_trie = user_input_matches(password, user_inputs)
+
+          expect(matched_words(with_trie)).to eq expected
+          expect(with_trie).to eq looked_up
+        end
+      end
+
+      it 'leaves out words longer than the password' do
+        expect(Zxcvbn::Trie).to receive(:from_ranked).with({ 'envato' => 2 }).and_call_original
+
+        expect(matched_words(user_input_matches('envato!', ['x' * 1000, 'envato']))).to eq [['envato', nil, nil]]
+      end
+
+      it "builds the trie when the inputs' characters total the password's length times the longest's (8 * 4 = 32)" do
+        expect(Zxcvbn::Trie).to receive(:from_ranked).and_call_original
+        user_inputs = ['nvat'] + Array.new(7) { |i| "w#{i}ab" }
+
+        expect(matched_words(user_input_matches('envatoxy', user_inputs))).to eq [['nvat', nil, nil]]
+      end
+    end
+
+    describe 'without a trie' do
+      it 'looks up the substrings of a password the trie cannot search' do
+        expect(Zxcvbn::Trie).not_to receive(:from_ranked)
+        password = 'xcafé envato'.encode('ISO-8859-1')
+        user_inputs = ['café'.encode('ISO-8859-1'), 'envato']
+
+        expect(matched_words(user_input_matches(password, user_inputs)))
+          .to eq [['café'.encode('ISO-8859-1'), nil, nil], ['envato', nil, nil]]
+      end
+
+      it "looks up the substrings when the inputs' characters total more than the password's length times " \
+         "the longest's (36 > 8 * 4)" do
+        expect(Zxcvbn::Trie).not_to receive(:from_ranked)
+        user_inputs = ['nvat'] + Array.new(8) { |i| "w#{i}ab" }
+
+        expect(matched_words(user_input_matches('envatoxy', user_inputs))).to eq [['nvat', nil, nil]]
+      end
+
+      it "looks up the substrings when the inputs' characters total more than the password's length squared " \
+         '(66 > 6 * 6)' do
+        expect(Zxcvbn::Trie).not_to receive(:from_ranked)
+        user_inputs = ['envato'] + Array.new(10) { |i| "word#{i}x" }
+
+        expect(matched_words(user_input_matches('envato', user_inputs))).to eq [['envato', nil, nil]]
+      end
+    end
+  end
 end
