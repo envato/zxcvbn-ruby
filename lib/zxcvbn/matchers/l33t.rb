@@ -28,9 +28,14 @@ module Zxcvbn
       # @param dictionary_matchers [Array<Dictionary>] matchers to run against substituted passwords
       def initialize(dictionary_matchers)
         @dictionary_matchers = dictionary_matchers
+        @longest_word_length = dictionary_matchers.map(&:longest_word_length).max || 0
       end
 
       # Returns l33t-substituted dictionary matches found in password.
+      #
+      # Tries each combination of substitutions in turn. When several combinations
+      # find the same word at the same position in the same dictionary, only the
+      # first combination's match is returned.
       #
       # @param password [String]
       # @return [Array<MatchBuilder>] matches with pattern "dictionary" and l33t: true
@@ -42,12 +47,22 @@ module Zxcvbn
         # Early bailout: if no l33t characters present, return empty matches
         return matches if relevent_subtable.empty?
 
-        combinations_to_try = l33t_subs(relevent_subtable)
-        combinations_to_try.each do |substitution|
+        searched_text = Array.new(password.length) { Set.new }
+        found = Set.new
+        l33t_subs(relevent_subtable).each do |substitution|
+          subbed_password = translate(lowercased_password, substitution)
+          # Matches from a position depend only on the next @longest_word_length characters,
+          # so a position whose text an earlier combination already searched is skipped.
+          starts = (0...password.length).select do |start|
+            searched_text[start].add?(subbed_password[start, @longest_word_length])
+          end
           @dictionary_matchers.each do |matcher|
-            subbed_password = translate(lowercased_password, substitution)
-            matcher.matches(subbed_password).each do |match|
-              process_match(match, password, substitution, matches)
+            starts.each do |start|
+              matcher.lowercase_matches_at(subbed_password, start).each do |match|
+                next unless found.add?([match.dictionary_name, match.i, match.j, match.matched_word])
+
+                process_match(match, password, substitution, matches)
+              end
             end
           end
         end
@@ -57,10 +72,10 @@ module Zxcvbn
       # Returns a copy of password with each character replaced according to sub.
       #
       # @param password [String]
-      # @param sub [Hash{String => String}] character substitution map
+      # @param sub [Hash{String => String}] map from one character to the one character replacing it
       # @return [String]
       def translate(password, sub)
-        password.gsub(Regexp.union(sub.keys), sub)
+        password.tr(escape_for_tr(sub.keys.join), escape_for_tr(sub.values.join))
       end
 
       # Returns the subset of {L33T_TABLE} whose l33t characters appear in password.
@@ -88,6 +103,11 @@ module Zxcvbn
       end
 
       private
+
+      # Escapes ^, - and \, the characters String#tr treats as syntax.
+      def escape_for_tr(characters)
+        characters.gsub(/[\\^-]/) { |c| "\\#{c}" }
+      end
 
       def process_match(match, password, substitution, matches)
         length = match.j - match.i + 1

@@ -133,6 +133,69 @@ RSpec.describe Zxcvbn::Matchers::L33t do
       end
     end
 
+    context 'when several substitution combinations find the same word at the same position' do
+      # '1' stands for 'i' in one combination and 'l' in another; both turn '@' into 'a'.
+      it 'returns the match once' do
+        found = matcher.matches('@1').map { |m| [m.i, m.j, m.matched_word] }
+        expect(found).to eq([[0, 0, 'a']])
+      end
+    end
+
+    describe 'compared with searching every combination in full' do
+      # Applies each combination to the whole password and searches all of it.
+      # Of matches that share a position, word and dictionary, keeps the first.
+      def every_combination_matches(matcher, dictionary_matchers, password)
+        lowercased = password.downcase
+        subs = matcher.l33t_subs(matcher.relevent_l33t_subtable(lowercased))
+        all = subs.flat_map do |sub|
+          subbed = matcher.translate(lowercased, sub)
+          dictionary_matchers.flat_map do |dictionary_matcher|
+            dictionary_matcher.matches(subbed).filter_map do |m|
+              token = password[m.i..m.j]
+              next if token.downcase == m.matched_word
+
+              [m.dictionary_name, m.i, m.j, m.matched_word, token, sub.select { |s, _| token.include?(s) }.to_a]
+            end
+          end
+        end
+        all.uniq { |dictionary_name, i, j, word| [dictionary_name, i, j, word] }
+      end
+
+      def found(matches)
+        matches.map { |m| [m.dictionary_name, m.i, m.j, m.matched_word, m.token, m.sub.to_a] }
+      end
+
+      context 'with a small dictionary' do
+        let(:dictionary) { Zxcvbn::DictionaryRanker.rank_dictionary(%w[pas a as ass il li lit tilt it till sit]) }
+
+        ['7i|7', '+1|7', '$1|7+1|7', '|1|7', 'p@$$w0rd1!|7+3', '$!7$1+'].each do |password|
+          it "returns the same matches in the same order for #{password.inspect}" do
+            expect(found(matcher.matches(password)))
+              .to eq(every_combination_matches(matcher, [dictionary_matcher], password))
+          end
+        end
+      end
+
+      context 'with the built-in dictionaries' do
+        let(:dictionary_matchers) do
+          ZXCVBN_TEST_DATA.ranked_dictionaries.map do |name, ranked|
+            Zxcvbn::Matchers::Dictionary.new(name, ranked, ZXCVBN_TEST_DATA.dictionary_tries[name])
+          end
+        end
+        let(:matcher) { described_class.new(dictionary_matchers) }
+
+        [
+          'p@$$w0rd1!|7+3', 'Tr0ub4dour&3', '$70ry+e1|!n9',
+          'gT7$kP2!xQ9@mZ4#vL8%nB3^wR6&yH1*cJ5(dF0)sA7_eU2+iO9-pK4'
+        ].each do |password|
+          it "returns the same matches in the same order for #{password.inspect}" do
+            expect(found(matcher.matches(password)))
+              .to eq(every_combination_matches(matcher, dictionary_matchers, password))
+          end
+        end
+      end
+    end
+
     context 'with edge cases' do
       it 'handles empty password' do
         expect(matcher.matches('')).to be_empty
@@ -177,6 +240,11 @@ RSpec.describe Zxcvbn::Matchers::L33t do
     it 'only substitutes specified characters' do
       substitution = { '3' => 'e' }
       expect(matcher.translate('l33t', substitution)).to eq('leet')
+    end
+
+    it 'treats characters with a meaning in String#tr as themselves' do
+      substitution = { '^' => 'a', '-' => 'b', '\\' => 'c' }
+      expect(matcher.translate('x^y-z\\w', substitution)).to eq('xaybzcw')
     end
   end
 end

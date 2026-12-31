@@ -45,7 +45,8 @@ class TimingBenchmark
     Case.new('long words', 'thequickbrownfoxjumpsoverthelazydogandthenrunsawayintotheforest!', []),
     Case.new('long random alphanumeric', random_password(256), []),
     Case.new('long repeat', 'ab' * 128, []),
-    Case.new('long repeat of l33t characters', '1!|7' * 32, [])
+    Case.new('long repeat of l33t characters', '1!|7' * 32, []),
+    Case.new('long repeat of l33t characters, with user inputs', '1!|7' * 32, %w[orien envato example.com])
   ].freeze
 
   # Approximate duration of each measurement batch, in seconds.

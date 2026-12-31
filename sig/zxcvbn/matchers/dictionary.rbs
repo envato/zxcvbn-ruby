@@ -6,10 +6,15 @@ module Zxcvbn
       @name: String
       @ranked_dictionary: Data::ranked_dictionary
       @trie: Trie?
+      @longest_word_length: Integer
 
       def initialize: (String name, Data::ranked_dictionary ranked_dictionary, ?Trie? trie) -> void
 
+      attr_reader longest_word_length: Integer
+
       def matches: (String password) -> Array[MatchBuilder]
+
+      def lowercase_matches_at: (String lowercased_password, Integer start) -> Array[MatchBuilder]
 
       private
 
