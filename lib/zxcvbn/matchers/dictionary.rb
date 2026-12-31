@@ -33,7 +33,7 @@ module Zxcvbn
       def matches(password)
         lowercased_password = downcase_preserving_length(password)
 
-        if @trie
+        if @trie && Trie.searchable?(lowercased_password)
           trie_matches(password, lowercased_password)
         else
           hash_matches(password, lowercased_password)
@@ -44,13 +44,18 @@ module Zxcvbn
       #
       # @param lowercased_password [String] password with no uppercase characters
       # @param start [Integer] index the matches begin at
-      # @return [Array<MatchBuilder>] matches with pattern "dictionary", shortest
-      #   first, each with its token taken from lowercased_password
-      def lowercase_matches_at(lowercased_password, start)
-        if @trie
-          @trie.search_prefixes(lowercased_password, start).map do |word, rank, i, j|
-            build_match(word, word, i, j, rank)
+      # @param codepoints [Array<Integer>, nil] lowercased_password.codepoints; a caller that searches
+      #   several positions of one password can compute them once and pass them to each call
+      # @return [Array<MatchBuilder>] matches with pattern "dictionary", shortest first, each with its token
+      #   taken from lowercased_password
+      def lowercase_matches_at(lowercased_password, start, codepoints = nil)
+        if @trie && Trie.searchable?(lowercased_password)
+          results = []
+          @trie.each_match(codepoints || lowercased_password.codepoints, start) do |last, rank|
+            word = lowercased_password.slice(start, last - start + 1)
+            results << build_match(word, word, start, last, rank)
           end
+          results
         else
           last = [start + @longest_word_length, lowercased_password.length].min - 1
           (start..last).filter_map do |j|
@@ -65,10 +70,13 @@ module Zxcvbn
 
       def trie_matches(password, lowercased_password)
         results = []
+        codepoints = lowercased_password.codepoints
 
-        (0...password.length).each do |i|
-          @trie.search_prefixes(lowercased_password, i).each do |word, rank, start, ending|
-            results << build_match(word, password.slice(start, ending - start + 1), start, ending, rank)
+        (0...password.length).each do |start|
+          @trie.each_match(codepoints, start) do |last, rank|
+            length = last - start + 1
+            results << build_match(lowercased_password.slice(start, length), password.slice(start, length),
+                                   start, last, rank)
           end
         end
 
@@ -79,8 +87,9 @@ module Zxcvbn
         results = []
         password_length = password.length
 
-        (0..password_length).each do |i|
-          (i...password_length).each do |j|
+        (0...password_length).each do |i|
+          last = [i + @longest_word_length, password_length].min - 1
+          (i..last).each do |j|
             length = j - i + 1
             word = lowercased_password.slice(i, length)
             next unless @ranked_dictionary.key?(word)

@@ -1,17 +1,24 @@
 module Zxcvbn
   class Trie
-    type node = Hash[untyped, untyped]
+    CODEPOINT_BITS: Integer
 
-    @root: node
+    @children: Hash[Integer, Integer]
+    @ranks: Array[Integer?]
 
     def self.from_ranked: (Data::ranked_dictionary ranked_dictionary) -> Trie
+
+    def self.searchable?: (String text) -> bool
 
     def initialize: () -> void
 
     def insert: (String word, Integer rank) -> void
 
+    def each_match: (Array[Integer] codepoints, Integer start) { (Integer last, Integer rank) -> void } -> void
+
     def freeze: () -> self
 
-    def search_prefixes: (String text, Integer start_pos) -> Array[[String, Integer?, Integer, Integer]]
+    private
+
+    def add_node: () -> Integer
   end
 end

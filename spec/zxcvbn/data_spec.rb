@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Zxcvbn::Data do
+  include TrieHelpers
+
   let(:data) { described_class.new }
 
   describe '#initialize' do
@@ -104,7 +106,7 @@ RSpec.describe Zxcvbn::Data do
     it 'makes custom words searchable via trie' do
       data.add_word_list('custom', %w[test])
       trie = data.dictionary_tries['custom']
-      results = trie.search_prefixes('testing', 0)
+      results = words_at(trie, 'testing', 0)
       expect(results).not_to be_empty
       expect(results.first[0]).to eq('test')
     end
