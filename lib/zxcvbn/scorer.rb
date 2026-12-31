@@ -28,7 +28,11 @@ module Zxcvbn
       h[n] = MIN_GUESSES_BEFORE_GROWING_SEQUENCE.to_f**n
     end.freeze
 
-    private_constant :FACTORIAL, :MIN_GUESSES_POW
+    # Marks a sequence length with no total recorded yet. NaN compares false with every
+    # number, so a candidate is never rejected because of it.
+    NO_ENTRY = Float::NAN
+
+    private_constant :FACTORIAL, :MIN_GUESSES_POW, :NO_ENTRY
 
     # @param data [Data] the loaded frequency list and graph data
     # @param omnimatch [Omnimatch] shared omnimatch instance
@@ -72,51 +76,73 @@ module Zxcvbn
       matches.each { |m| matches_by_j[m.j] << m }
       matches_by_j.each { |arr| arr.sort_by!(&:i) }
 
-      # m[k][l]       = best match for a sequence of l matches ending at position k
-      # pi_float[k][l] = cumulative guess product for those l matches as Float (avoids Bignum
-      #                  integer multiplication; each step is Integer × Float → Float)
-      # g[k][l]        = total guesses (FACTORIAL[l] * pi_float + penalty) as Float
-      # g_log10[k][l]  = log10(g[k][l]), used for dominance comparisons (small Float vs Float)
-      m        = Array.new(n) { {} }
-      pi_float = Array.new(n) { {} }
-      g        = Array.new(n) { {} }
-      g_log10  = Array.new(n) { {} }
+      # m[k][l]           = best match for a sequence of l matches ending at position k
+      # pi_float[k][l]    = cumulative guess product for those l matches as Float (avoids Bignum
+      #                     integer multiplication; each step is Integer × Float → Float)
+      # g[k][l]           = total guesses (FACTORIAL[l] * pi_float + penalty) as Float
+      # g_log10[k][l]     = log10(g[k][l])
+      # best_log10[k][l]  = lowest g_log10[k][u] for any u <= l, or NO_ENTRY if there is none yet;
+      #                     lengths past the end of the array share its last value
+      m          = Array.new(n) { {} }
+      pi_float   = Array.new(n) { {} }
+      g          = Array.new(n) { {} }
+      g_log10    = Array.new(n) { {} }
+      best_log10 = Array.new(n) { [NO_ENTRY] }
 
-      update = lambda do |match, l|
-        j       = match.j
-        est     = estimate_guesses(match, password)
-        pi_prev = l > 1 ? pi_float[match.i - 1][l - 1] : 1.0
+      # Considers a sequence of l matches whose last match spans i..j and needs est guesses.
+      # Records its totals unless a sequence of at most l matches ending at j already costs no
+      # more. Returns whether it recorded them; the caller then stores the match in m[j][l].
+      update = lambda do |i, j, l, est|
+        pi_prev = l > 1 ? pi_float[i - 1][l - 1] : 1.0
         candidate = FACTORIAL[l] * est * pi_prev
         candidate += MIN_GUESSES_POW[l - 1] unless exclude_additive
         candidate_log10 = ::Math.log10(candidate)
-        # only improve if no sequence of length <= l ending at j already beats candidate
-        return if g_log10[j].any? { |u, a| u <= l && a <= candidate_log10 }
+        best = best_log10[j]
+        return false if (best[l] || best.last) <= candidate_log10
 
-        g[j][l]         = candidate
-        g_log10[j][l]   = candidate_log10
-        m[j][l]         = match
-        pi_float[j][l]  = est * pi_prev
+        g[j][l]        = candidate
+        g_log10[j][l]  = candidate_log10
+        pi_float[j][l] = est * pi_prev
+        # Lower the lowest totals for length l and above to this candidate's, stopping at the first
+        # length whose total is already no higher. NO_ENTRY lengths come first and recorded totals
+        # never rise with length, so the lengths to lower run consecutively from l.
+        best.fill(best.last, best.length..l)
+        lowered_until = (l...best.length).find { |u| best[u] <= candidate_log10 } || best.length
+        best.fill(candidate_log10, l...lowered_until)
+        true
       end
 
-      make_bruteforce = lambda do |i, j|
-        MatchBuilder.new(pattern: 'bruteforce', i:, j:)
+      # Guesses#estimate_guesses bases a bruteforce match's guesses on its length alone, so each
+      # length is estimated once.
+      bruteforce_guesses_by_length = Hash.new do |cache, length|
+        cache[length] = estimate_guesses(bruteforce_match(0, length - 1, password), password)
       end
 
       (0...n).each do |k|
         matches_by_j[k].each do |match|
-          if match.i.positive?
-            m[match.i - 1].each_key { |l| update.call(match, l + 1) }
-          else
-            update.call(match, 1)
-          end
+          est = estimate_guesses(match, password)
+          previous_lengths = match.i.positive? ? m[match.i - 1].keys : [0]
+          previous_lengths.each { |l| m[k][l + 1] = match if update.call(match.i, k, l + 1, est) }
         end
 
-        # try bruteforce segments ending at k
-        update.call(make_bruteforce.call(0, k), 1)
+        # Try bruteforce segments ending at k. Most of these candidates lose, so the loop rejects
+        # them with its own copy of update's cost calculation and check, without calling update.
+        # Keep the two copies identical: if the copy is stricter, the loop drops candidates that
+        # update would keep.
+        m[k][1] = bruteforce_match(0, k, password) if update.call(0, k, 1, bruteforce_guesses_by_length[k + 1])
+        best = best_log10[k]
         (1..k).each do |t|
-          bf = make_bruteforce.call(t, k)
+          est = bruteforce_guesses_by_length[k - t + 1]
+          prev_pi = pi_float[t - 1]
+          bf = nil
           m[t - 1].each do |l, prev_match|
-            update.call(bf, l + 1) unless prev_match.pattern == 'bruteforce'
+            next if prev_match.pattern == 'bruteforce'
+
+            candidate = FACTORIAL[l + 1] * est * prev_pi[l]
+            candidate += MIN_GUESSES_POW[l] unless exclude_additive
+            next if (best[l + 1] || best.last) <= ::Math.log10(candidate)
+
+            m[k][l + 1] = (bf ||= bruteforce_match(t, k, password)) if update.call(t, k, l + 1, est)
           end
         end
       end
@@ -158,6 +184,16 @@ module Zxcvbn
     end
 
     private
+
+    # Builds a bruteforce match covering a span of the password, with its guesses estimated.
+    #
+    # @param first [Integer] first position covered
+    # @param last [Integer] last position covered
+    # @param password [String]
+    # @return [MatchBuilder]
+    def bruteforce_match(first, last, password)
+      MatchBuilder.new(pattern: 'bruteforce', i: first, j: last).tap { |match| estimate_guesses(match, password) }
+    end
 
     # @param password [String]
     # @param sequence [Array<Match>]

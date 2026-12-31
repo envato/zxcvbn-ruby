@@ -116,6 +116,39 @@ RSpec.describe Zxcvbn::Scorer do
         expect(result.sequence.first).to have_attributes(pattern: 'dictionary', i: 0, j: 5)
       end
     end
+
+    context 'dominance pruning — candidates at different lengths' do
+      def match(first, last, guesses)
+        Zxcvbn::MatchBuilder.new(pattern: 'dictionary', i: first, j: last, token: 'x' * (last - first + 1), guesses:)
+      end
+
+      def summary(result)
+        result.sequence.map { |m| [m.pattern, m.i, m.j] }
+      end
+
+      it 'records a candidate whose total overflows to infinity when nothing has reached its end yet' do
+        matches = [match(0, 3, 11), match(9, 10, 1e300), match(11, 14, 10), match(4, 6, 50)]
+        result = scorer.most_guessable_match_sequence('x' * 22, matches)
+        expect(result.guesses).to eq 2.64001e+17
+        expect(summary(result)).to eq [
+          ['dictionary', 0, 3], ['bruteforce', 4, 10], ['dictionary', 11, 14], ['bruteforce', 15, 21]
+        ]
+      end
+
+      it 'rejects a longer sequence whose total equals that of a shorter one' do
+        matches = [match(0, 0, 5), match(2, 2, 1_000_000)]
+        result = scorer.most_guessable_match_sequence('x' * 3, matches, exclude_additive: true)
+        expect(result.guesses).to eq 1000.0
+        expect(summary(result)).to eq [['bruteforce', 0, 2]]
+      end
+
+      it 'compares a candidate longer than any sequence recorded so far against the lowest total' do
+        matches = [match(0, 1, 50), match(6, 7, 1000), match(7, 8, 1e300), match(1, 1, 1)]
+        result = scorer.most_guessable_match_sequence('x' * 9, matches)
+        expect(result.guesses).to eq 1_000_000_001.0
+        expect(summary(result)).to eq [['bruteforce', 0, 8]]
+      end
+    end
   end
 
   describe '#repeat_guesses' do
