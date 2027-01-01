@@ -23,8 +23,8 @@ module Zxcvbn
     def initialize(data)
       @data = data
       dicts = data.dictionaries
-      @dictionary_matchers = dicts.ranked.map do |name, dictionary|
-        Matchers::Dictionary.new(name, dictionary, dicts.tries[name]).freeze
+      @dictionary_matchers = dicts.tries.map do |name, trie|
+        Matchers::Dictionary.new(name, dicts.ranked[name], trie).freeze
       end.freeze
       @matchers = build_matchers.each(&:freeze).freeze
     end

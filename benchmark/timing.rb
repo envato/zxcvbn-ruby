@@ -42,6 +42,8 @@ class TimingBenchmark
     Case.new('many l33t characters', 'p@$$w0rd1!|7+3', []),
     Case.new('digits', '31415926535897932384', []),
     Case.new('long random printable', 'gT7$kP2!xQ9@mZ4#vL8%nB3^wR6&yH1*cJ5(dF0)sA7_eU2+iO9-pK4=lM8~qW3?', []),
+    Case.new('long random printable, Latin-1',
+             'gT7$kP2!xQ9@mZ4#vL8%nB3^wR6&yH1*cJ5(dF0)sA7_eU2+iO9-pK4=lM8~qW3?é'.encode('ISO-8859-1'), []),
     Case.new('long words', 'thequickbrownfoxjumpsoverthelazydogandthenrunsawayintotheforest!', []),
     Case.new('long random alphanumeric', random_password(256), []),
     Case.new('long repeat', 'ab' * 128, []),
@@ -161,7 +163,7 @@ class TimingBenchmark
     seconds = Array.new(BATCHES) { elapsed { iterations.times { score(kase) } } }.min
     allocations = (GC.stat(:total_allocated_objects) - allocations_before) / (iterations * BATCHES)
     {
-      'password' => kase.password, 'user_inputs' => kase.user_inputs,
+      'password' => kase.password, 'encoding' => kase.password.encoding.name, 'user_inputs' => kase.user_inputs,
       'seconds' => seconds / iterations, 'allocations' => allocations
     }
   end
@@ -206,10 +208,17 @@ class TimingBenchmark
   end
 
   # @return [Hash, nil] the baseline's timing of the case, or nil when the
-  #   baseline didn't time this password with these user inputs
+  #   baseline didn't time this password, in this encoding, with these user inputs
   def baseline_call(kase)
     base = @baseline&.dig('calls', kase.name)
-    base if base && base['password'] == kase.password && base['user_inputs'] == kase.user_inputs
+    base if base && same_password?(base, kase.password) && base['user_inputs'] == kase.user_inputs
+  end
+
+  # Whether the baseline timed password. JSON holds the baseline's password as UTF-8, so its encoding
+  # is saved beside it; a baseline saved before that was recorded timed only UTF-8 passwords.
+  def same_password?(base, password)
+    base.fetch('encoding', 'UTF-8') == password.encoding.name &&
+      base['password'] == password.encode(Encoding::UTF_8)
   end
 
   def print_row(label, *columns)

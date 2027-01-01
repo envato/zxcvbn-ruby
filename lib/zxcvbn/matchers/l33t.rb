@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'zxcvbn/case_helpers'
+require 'zxcvbn/trie'
 
 module Zxcvbn
   module Matchers
@@ -58,7 +59,7 @@ module Zxcvbn
           end
           next if starts.empty?
 
-          codepoints = subbed_password.codepoints
+          codepoints = Trie.search_codepoints(subbed_password)
           @dictionary_matchers.each do |matcher|
             starts.each do |start|
               matcher.lowercase_matches_at(subbed_password, start, codepoints).each do |match|

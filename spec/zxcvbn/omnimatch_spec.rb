@@ -102,6 +102,16 @@ RSpec.describe Zxcvbn::Omnimatch do
     end
   end
 
+  describe 'word lists added with add_word_list' do
+    it 'finds a word the trie cannot hold in a password in the same encoding' do
+      data = Zxcvbn::Data.new
+      data.add_word_list('cafes', ['café'.encode('ISO-8859-1')])
+      password = 'xcafé'.encode('ISO-8859-1')
+      found = described_class.new(data).matches(password).select { |m| m.dictionary_name == 'cafes' }
+      expect(found.map { |m| [m.i, m.j, m.matched_word] }).to eq([[1, 4, password[1..]]])
+    end
+  end
+
   describe 'user inputs' do
     def user_input_matches(password, user_inputs)
       omnimatch.matches(password, user_inputs).select { |m| m.dictionary_name == 'user_inputs' }.map(&:to_h)

@@ -178,8 +178,8 @@ RSpec.describe Zxcvbn::Matchers::L33t do
 
       context 'with the built-in dictionaries' do
         let(:dictionary_matchers) do
-          ZXCVBN_TEST_DATA.ranked_dictionaries.map do |name, ranked|
-            Zxcvbn::Matchers::Dictionary.new(name, ranked, ZXCVBN_TEST_DATA.dictionary_tries[name])
+          ZXCVBN_TEST_DATA.dictionary_tries.map do |name, trie|
+            Zxcvbn::Matchers::Dictionary.new(name, nil, trie)
           end
         end
         let(:matcher) { described_class.new(dictionary_matchers) }
@@ -191,6 +191,26 @@ RSpec.describe Zxcvbn::Matchers::L33t do
           it "returns the same matches in the same order for #{password.inspect}" do
             expect(found(matcher.matches(password)))
               .to eq(every_combination_matches(matcher, dictionary_matchers, password))
+          end
+        end
+
+        context 'in passwords the tries cannot search' do
+          let(:ranked_matchers) do
+            ZXCVBN_TEST_DATA.dictionary_tries.keys.map do |name|
+              words = Zxcvbn::Data.const_get(:DATA_PATH).join('frequency_lists', "#{name}.txt").read.split
+              Zxcvbn::Matchers::Dictionary.new(name, Zxcvbn::DictionaryRanker.rank_dictionary(words))
+            end
+          end
+
+          {
+            'Latin-1' => 'p@$$w0rdé1!|7+3'.encode('ISO-8859-1'),
+            'binary' => "p@$$w0rd\xFF1!|7+3".b,
+            'Shift_JIS' => 'アTr0ub4dour&3'.encode('Shift_JIS')
+          }.each do |name, password|
+            it "finds what the ranked word lists find in #{name}" do
+              expect(found(matcher.matches(password)))
+                .to eq(found(described_class.new(ranked_matchers).matches(password)))
+            end
           end
         end
       end

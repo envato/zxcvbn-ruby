@@ -4,11 +4,12 @@ module Zxcvbn
       include CaseHelpers
 
       @name: String
-      @ranked_dictionary: Data::ranked_dictionary
+      @ranked_dictionary: Data::ranked_dictionary?
       @trie: Trie?
       @longest_word_length: Integer
 
       def initialize: (String name, Data::ranked_dictionary ranked_dictionary, ?Trie? trie) -> void
+                    | (String name, nil ranked_dictionary, Trie trie) -> void
 
       attr_reader longest_word_length: Integer
 
@@ -18,7 +19,9 @@ module Zxcvbn
 
       private
 
-      def trie_matches: (String password, String lowercased_password) -> Array[MatchBuilder]
+      def trie_codepoints: (String lowercased_password, ?Array[Integer]? codepoints) -> Array[Integer]?
+
+      def trie_matches: (String password, String lowercased_password, Array[Integer] codepoints) -> Array[MatchBuilder]
 
       def hash_matches: (String password, String lowercased_password) -> Array[MatchBuilder]
 

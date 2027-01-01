@@ -123,9 +123,10 @@ RSpec.describe Zxcvbn::Matchers::Dictionary do
     end
 
     context 'Given a dictionary of English words' do
-      subject(:matcher) { described_class.new('Test dictionary', dictionary) }
+      subject(:matcher) do
+        described_class.new('Test dictionary', nil, ZXCVBN_TEST_DATA.dictionary_tries['english_wikipedia'])
+      end
 
-      let(:dictionary) { ZXCVBN_TEST_DATA.ranked_dictionaries['english_wikipedia'] }
       let(:password) { 'whatisinit' }
 
       it 'finds all the matches' do
@@ -201,6 +202,38 @@ RSpec.describe Zxcvbn::Matchers::Dictionary do
     end
   end
 
+  context 'with only a trie of ASCII words' do
+    let(:dictionary) { Zxcvbn::DictionaryRanker.rank_dictionary(%w[pass word password caf]) }
+    let(:trie_only) { described_class.new('test', nil, Zxcvbn::Trie.from_ranked(dictionary)) }
+    let(:hash_only) { described_class.new('test', dictionary) }
+    let(:to_tuple) { ->(m) { [m.matched_word, m.token, m.i, m.j, m.rank] } }
+
+    {
+      'UTF-8' => 'xcafé password',
+      'Latin-1' => 'xcafé password'.encode('ISO-8859-1'),
+      'Shift_JIS' => 'アpassword'.encode('Shift_JIS'),
+      'binary' => "pass\xFF\xFEcaf\xE9".b,
+      'GB18030, with a codepoint wider than an edge key' => "\x81\x30\x81\x30pass".dup.force_encoding('GB18030'),
+      'UTF-16' => 'café pass'.encode('UTF-16LE')
+    }.each do |name, password|
+      it "finds what the ranked dictionary finds in #{name}" do
+        expect(trie_only.matches(password).map(&to_tuple)).to eq(hash_only.matches(password).map(&to_tuple))
+      end
+
+      it "finds what the ranked dictionary finds at each position in #{name}" do
+        lowercased = Zxcvbn::CaseHelpers.downcase_preserving_length(password)
+        (0...password.length).each do |start|
+          expect(trie_only.lowercase_matches_at(lowercased, start).map(&to_tuple))
+            .to eq(hash_only.lowercase_matches_at(lowercased, start).map(&to_tuple))
+        end
+      end
+    end
+
+    it 'takes its longest word length from the trie' do
+      expect(trie_only.longest_word_length).to eq(8)
+    end
+  end
+
   describe '#lowercase_matches_at' do
     let(:dictionary) { { 'pass' => 2, 'password' => 1, 'word' => 3, 'or' => 4 } }
     let(:trie) { Zxcvbn::Trie.from_ranked(dictionary) }
@@ -250,6 +283,21 @@ RSpec.describe Zxcvbn::Matchers::Dictionary do
 
     it 'is 0 for an empty dictionary' do
       expect(described_class.new('test', {}).longest_word_length).to eq(0)
+    end
+  end
+
+  describe '#initialize' do
+    it 'takes a trie of only ASCII words without a ranked dictionary' do
+      expect { described_class.new('test', nil, Zxcvbn::Trie.from_ranked({ 'pass' => 1 })) }.not_to raise_error
+    end
+
+    it 'refuses no ranked dictionary and no trie' do
+      expect { described_class.new('test', nil) }.to raise_error(ArgumentError)
+    end
+
+    it 'refuses a trie with a non-ASCII word without a ranked dictionary' do
+      expect { described_class.new('test', nil, Zxcvbn::Trie.from_ranked({ 'café' => 1 })) }
+        .to raise_error(ArgumentError)
     end
   end
 end
