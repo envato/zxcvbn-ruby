@@ -8,14 +8,13 @@ RSpec.describe Zxcvbn::Data do
   let(:data) { described_class.new }
 
   describe '#initialize' do
-    it 'loads ranked dictionaries' do
-      expect(data.ranked_dictionaries).to be_a(Hash)
-      expect(data.ranked_dictionaries).not_to be_empty
+    it 'loads all expected dictionaries' do
+      expect(data.dictionary_tries.keys)
+        .to eq(%w[english_wikipedia female_names male_names passwords surnames us_tv_and_film])
     end
 
-    it 'loads all expected dictionaries' do
-      expect(data.ranked_dictionaries.keys)
-        .to include('english_wikipedia', 'female_names', 'male_names', 'passwords', 'surnames')
+    it 'keeps no ranked dictionary for the built-in lists' do
+      expect(data.ranked_dictionaries).to eq({})
     end
 
     it 'loads adjacency graphs' do
@@ -30,10 +29,6 @@ RSpec.describe Zxcvbn::Data do
     it 'builds dictionary tries' do
       expect(data.dictionary_tries).to be_a(Hash)
       expect(data.dictionary_tries).not_to be_empty
-    end
-
-    it 'builds tries for all dictionaries' do
-      expect(data.dictionary_tries.keys).to match_array(data.ranked_dictionaries.keys)
     end
 
     it 'creates Trie objects' do
@@ -68,18 +63,38 @@ RSpec.describe Zxcvbn::Data do
     end
   end
 
-  describe '#ranked_dictionaries' do
-    it 'returns dictionaries with word rankings' do
-      dict = data.ranked_dictionaries['english_wikipedia']
-      expect(dict).to be_a(Hash)
-      expect(dict.values.first).to be_a(Integer)
+  describe 'reading the built-in word lists' do
+    it 'refuses a list with a word that is not ASCII' do
+      allow_any_instance_of(Pathname).to receive(:binread).and_return("pass\ncaf\xC3\xA9\n".b)
+      expect { described_class.new }.to raise_error(RuntimeError, "english_wikipedia.txt holds words that aren't ASCII")
+    end
+
+    it "reads them whatever the process's default internal encoding" do
+      loaded = with_default_internal(Encoding::UTF_16LE) { described_class.new }
+      expect(words_at(loaded.dictionary_tries['passwords'], 'password', 0).last[1]).to be < 100
+    end
+
+    def with_default_internal(encoding)
+      verbose = $VERBOSE
+      original = Encoding.default_internal
+      $VERBOSE = nil
+      Encoding.default_internal = encoding
+      yield
+    ensure
+      Encoding.default_internal = original
+      $VERBOSE = verbose
+    end
+  end
+
+  describe '#dictionary_tries' do
+    it 'ranks the words of a built-in list from 1 in the order they appear' do
+      first_word = Zxcvbn::Data.const_get(:DATA_PATH).join('frequency_lists', 'passwords.txt').each_line.first.chomp
+      expect(words_at(data.dictionary_tries['passwords'], first_word, 0).last[1]).to eq(1)
     end
 
     it 'ranks common words lower (more frequent)' do
-      dict = data.ranked_dictionaries['passwords']
-      # Common passwords should have low rank numbers
-      expect(dict['password']).to be_a(Integer)
-      expect(dict['password']).to be < 100
+      rank = words_at(data.dictionary_tries['passwords'], 'password', 0).last[1]
+      expect(rank).to be < 100
     end
   end
 

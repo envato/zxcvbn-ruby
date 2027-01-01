@@ -1,15 +1,26 @@
 module Zxcvbn
   class Trie
     CODEPOINT_BITS: Integer
+    NON_ASCII: Integer
 
     @children: Hash[Integer, Integer]
     @ranks: Array[Integer?]
+    @longest_word_length: Integer
+    @ascii_only: bool
 
     def self.from_ranked: (Data::ranked_dictionary ranked_dictionary) -> Trie
 
     def self.searchable?: (String text) -> bool
 
+    def self.ascii_codepoints: (String text) -> Array[Integer]?
+
+    def self.search_codepoints: (String text) -> Array[Integer]?
+
     def initialize: () -> void
+
+    attr_reader longest_word_length: Integer
+
+    def ascii_only?: () -> bool
 
     def insert: (String word, Integer rank) -> void
 

@@ -15,8 +15,8 @@ RSpec.describe TimingBenchmark do
   end
   let(:calls) do
     described_class::CASES.to_h do |kase|
-      [kase.name, { 'password' => kase.password, 'user_inputs' => kase.user_inputs, 'seconds' => 0.002,
-                    'allocations' => 100 }]
+      [kase.name, { 'password' => kase.password, 'encoding' => kase.password.encoding.name,
+                    'user_inputs' => kase.user_inputs, 'seconds' => 0.002, 'allocations' => 100 }]
     end
   end
   let(:results) { { 'environment' => environment, 'build' => build, 'calls' => calls } }
@@ -64,6 +64,28 @@ RSpec.describe TimingBenchmark do
       lines = report
       expect(lines).to include('Warning: the baseline did not time the same password for: digits.')
       expect(row(lines, 'digits (20)')).to eq(['digits (20)', '2.0 ms', '-', '-', '100', '-'])
+    end
+
+    it 'compares a password in another encoding with the baseline of the same password and encoding' do
+      expect(row(report, 'long random printable, Latin-1 (65)'))
+        .to eq(['long random printable, Latin-1 (65)', '2.0 ms', '2.0 ms', '1.00x', '100', '100'])
+    end
+  end
+
+  context 'with a baseline saved before encodings were recorded' do
+    before do
+      baseline_calls = calls.transform_values { |call| call.except('encoding') }
+      File.write(baseline_path, JSON.generate(results.merge('calls' => baseline_calls)))
+    end
+
+    it 'compares the UTF-8 passwords with it' do
+      expect(row(report, 'common password (8)'))
+        .to eq(['common password (8)', '2.0 ms', '2.0 ms', '1.00x', '100', '100'])
+    end
+
+    it 'warns for a password in another encoding, which it did not time' do
+      expect(report).to include('Warning: the baseline did not time the same password for: ' \
+                                'long random printable, Latin-1.')
     end
   end
 

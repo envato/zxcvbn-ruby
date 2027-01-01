@@ -12,6 +12,7 @@ module Zxcvbn
     end
 
     RESERVED_NAMES: Array[String]
+    BUILT_IN_LISTS: Array[String]
 
     @dictionaries: Dictionaries
     @adjacency_graphs: Hash[String, adjacency_graph]
@@ -31,9 +32,7 @@ module Zxcvbn
 
     private
 
-    def read_word_list: (String file) -> Array[String]
-
-    def build_tries: (Hash[String, ranked_dictionary] ranked) -> Hash[String, Trie]
+    def read_trie: (String file) -> Trie
 
     def compute_graph_stats: () -> graph_stats
   end

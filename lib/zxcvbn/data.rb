@@ -11,37 +11,33 @@ module Zxcvbn
   #
   # @attr_reader adjacency_graphs [Hash{String => Hash}] keyboard adjacency data
   # @attr_reader graph_stats [Hash{String => Hash}] precomputed average degree and key count
-  # @attr_reader dictionaries [#ranked, #tries] consistent snapshot of ranked dictionaries and
-  #   their tries; use this for concurrent reads to guarantee the pair is always in sync
+  # @attr_reader dictionaries [#ranked, #tries] consistent snapshot of every list's trie and the
+  #   word → rank maps of the lists added with {#add_word_list}; read both from one snapshot to see
+  #   them in sync
   # @api private
   class Data
     DATA_PATH = Pathname(File.expand_path('../../data', __dir__))
     private_constant :DATA_PATH
 
-    # Consistent named pair of ranked dictionaries and their tries.
+    # Consistent snapshot of every list's trie and the word → rank maps of the lists added with
+    # {#add_word_list}.
     Dictionaries = ::Data.define(:ranked, :tries) do
       def inspect = "#<#{self.class}:0x#{__id__.to_s(16)}>"
     end
     private_constant :Dictionaries
 
+    # Names of the built-in word lists, each read from the file of the same name.
+    BUILT_IN_LISTS = %w[english_wikipedia female_names male_names passwords surnames us_tv_and_film].freeze
+    private_constant :BUILT_IN_LISTS
+
     # Built-in dictionary names and the reserved per-call key.
     # These names cannot be passed to {TesterBuilder#add_word_list}.
-    RESERVED_NAMES = %w[
-      english_wikipedia female_names male_names passwords surnames us_tv_and_film user_inputs
-    ].freeze
+    RESERVED_NAMES = [*BUILT_IN_LISTS, 'user_inputs'].freeze
 
     # Loads all built-in frequency lists and adjacency graphs from disk.
     def initialize
-      ranked = DictionaryRanker.rank_dictionaries(
-        'english_wikipedia' => read_word_list('english_wikipedia.txt'),
-        'female_names' => read_word_list('female_names.txt'),
-        'male_names' => read_word_list('male_names.txt'),
-        'passwords' => read_word_list('passwords.txt'),
-        'surnames' => read_word_list('surnames.txt'),
-        'us_tv_and_film' => read_word_list('us_tv_and_film.txt')
-      ).tap { |r| r.each_value(&:freeze) }.freeze
-      tries = build_tries(ranked).tap { |t| t.each_value(&:freeze) }.freeze
-      @dictionaries = Dictionaries.new(ranked:, tries:)
+      tries = BUILT_IN_LISTS.to_h { |name| [name, read_trie("#{name}.txt").freeze] }.freeze
+      @dictionaries = Dictionaries.new(ranked: {}.freeze, tries:)
       @adjacency_graphs =
         JSON.parse(DATA_PATH.join('adjacency_graphs.json').read)
             .tap { |gs| gs.each_value { |g| g.each_value { |a| a.each(&:freeze).freeze }.freeze } }
@@ -53,7 +49,8 @@ module Zxcvbn
 
     def inspect = "#<#{self.class}:0x#{__id__.to_s(16)}>"
 
-    # @return [Hash{String => Hash{String => Integer}}] word → rank maps
+    # @return [Hash{String => Hash{String => Integer}}] word → rank maps of the lists added with
+    #   {#add_word_list}; the built-in lists have only tries
     def ranked_dictionaries = @dictionaries.ranked
 
     # @return [Hash{String => Trie}] prefix tries per dictionary
@@ -75,12 +72,16 @@ module Zxcvbn
 
     private
 
-    def read_word_list(file)
-      DATA_PATH.join('frequency_lists', file).read.split
-    end
+    # Builds a trie of a built-in word list, ranking its words from 1 in the order they appear. Every
+    # word must be ASCII: a {Matchers::Dictionary} without a ranked dictionary takes only such a trie.
+    # The file is read as bytes, so the process's default internal encoding can't transcode it.
+    def read_trie(file)
+      text = DATA_PATH.join('frequency_lists', file).binread
+      raise "#{file} holds words that aren't ASCII" unless text.ascii_only?
 
-    def build_tries(ranked)
-      ranked.transform_values { |dict| Trie.from_ranked(dict) }
+      trie = Trie.new
+      text.downcase.split.each_with_index { |word, i| trie.insert(word, i + 1) }
+      trie
     end
 
     def compute_graph_stats

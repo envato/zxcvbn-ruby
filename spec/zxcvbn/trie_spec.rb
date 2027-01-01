@@ -304,6 +304,98 @@ RSpec.describe Zxcvbn::Trie do
     end
   end
 
+  describe '#longest_word_length' do
+    it 'is the length in characters of the longest word inserted' do
+      trie.insert('pass', 1)
+      trie.insert('naïveté', 2)
+      trie.insert('or', 3)
+      expect(trie.longest_word_length).to eq(7)
+    end
+
+    it 'is 0 for an empty trie' do
+      expect(trie.longest_word_length).to eq(0)
+    end
+  end
+
+  describe '.ascii_codepoints' do
+    let(:non_ascii) { described_class.const_get(:NON_ASCII) }
+
+    it 'keeps the codepoints of ASCII characters and replaces every other character' do
+      expect(described_class.ascii_codepoints("caf\xE9!".b)).to eq([99, 97, 102, non_ascii, 33])
+      expect(described_class.ascii_codepoints('アa'.encode('Shift_JIS'))).to eq([non_ascii, 97])
+      expect(described_class.ascii_codepoints("a\xFFb".dup.force_encoding('UTF-8'))).to eq([97, non_ascii, 98])
+    end
+
+    it 'is nil for an encoding that is not ASCII-compatible' do
+      expect(described_class.ascii_codepoints('pass'.encode('UTF-16LE'))).to be_nil
+    end
+  end
+
+  describe '#ascii_only?' do
+    it 'is true for an empty trie' do
+      expect(trie).to be_ascii_only
+    end
+
+    it 'is true while every word inserted is ASCII' do
+      trie.insert('pass', 1)
+      trie.insert('word', 2)
+      expect(trie).to be_ascii_only
+    end
+
+    it 'is false once a word with a non-ASCII character is inserted' do
+      trie.insert('pass', 1)
+      trie.insert('café', 2)
+      expect(trie).not_to be_ascii_only
+    end
+  end
+
+  describe 'searching the ASCII codepoints of text in other encodings' do
+    let(:non_ascii) { described_class.const_get(:NON_ASCII) }
+
+    it 'stands in for non-ASCII characters with a codepoint no Unicode character has, that fits an edge key' do
+      expect(non_ascii).to be > 0x10FFFF
+      expect(non_ascii).to be < 2**described_class.const_get(:CODEPOINT_BITS)
+    end
+
+    {
+      'Latin-1' => 'aébé'.encode('ISO-8859-1'),
+      'Shift_JIS' => 'aアbア'.encode('Shift_JIS'),
+      'binary' => "a\xFFb\xFE".b,
+      'GB18030' => "a\x81\x30\x81\x30b\x81\x30\x81\x30".dup.force_encoding('GB18030')
+    }.each do |name, text|
+      it "finds no word at a non-ASCII character in #{name}" do
+        ascii = (0..127).map(&:chr)
+        ascii.product(ascii).each_with_index { |(a, b), i| trie.insert(a + b, i + 1) }
+        ascii.each_with_index { |a, i| trie.insert(a, i + 1) }
+        codepoints = described_class.search_codepoints(text)
+        non_ascii_indexes = text.each_char.with_index.reject { |char, _| char.ascii_only? }.map(&:last)
+        found = (0...text.length).flat_map do |start|
+          found_at = []
+          trie.each_match(codepoints, start) { |last, _| found_at << (start..last) }
+          found_at
+        end
+        expect(found).to include(0..0)
+        expect(found.select { |span| non_ascii_indexes.any? { |index| span.cover?(index) } }).to be_empty
+      end
+    end
+  end
+
+  describe '.search_codepoints' do
+    it "is the text's own codepoints when the trie can search it" do
+      expect(described_class.search_codepoints('café')).to eq('café'.codepoints)
+      expect(described_class.search_codepoints('cafe'.encode('ISO-8859-1'))).to eq('cafe'.codepoints)
+    end
+
+    it 'is .ascii_codepoints for text the trie cannot search' do
+      text = 'café'.encode('ISO-8859-1')
+      expect(described_class.search_codepoints(text)).to eq(described_class.ascii_codepoints(text))
+    end
+
+    it 'is nil for an encoding that is not ASCII-compatible' do
+      expect(described_class.search_codepoints('café'.encode('UTF-16LE'))).to be_nil
+    end
+  end
+
   describe 'text it cannot search' do
     it 'refuses to insert it' do
       expect { trie.insert('café'.encode('ISO-8859-1'), 1) }.to raise_error(ArgumentError)

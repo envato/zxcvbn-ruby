@@ -133,7 +133,12 @@ class ScoresBenchmark
     @random = Random.new(SEED)
     entries = word_passwords
     entries += generated_passwords.map { |password| [password, []] }
-    entries += TimingBenchmark::CASES.map { |kase| [kase.password, kase.user_inputs] }
+    # The baseline stores passwords as UTF-8 JSON, which holds no other encoding's non-ASCII characters,
+    # so it leaves out the timed passwords that have them.
+    entries += TimingBenchmark::CASES.filter_map do |kase|
+      password = kase.password
+      [password, kase.user_inputs] if password.encoding == Encoding::UTF_8 || password.ascii_only?
+    end
     entries.uniq
   end
 
